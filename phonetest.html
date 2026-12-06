@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Car phone check</title><link rel="icon" href="data:," />
+<style>
+  body { background:#0c0d10; color:#f3f3f1; font:18px/1.45 system-ui, sans-serif; margin:0; padding:28px; }
+  h1 { font-size:28px; margin:0 0 6px; } p.sub { color:#a9abb3; margin:0 0 22px; }
+  .row { display:flex; align-items:center; gap:16px; background:#17191f; border-radius:14px; padding:16px 18px; margin:0 0 12px; max-width:860px; }
+  .row b { display:block; } .row span.note { color:#a9abb3; font-size:15px; }
+  .row .txt { flex:1; }
+  .st { width:30px; height:30px; border-radius:50%; background:#3a3d46; flex:none; display:grid; place-items:center; font-weight:700; }
+  .ok { background:#2f9e5a; } .bad { background:#d8434b; } .wait { background:#c99a2e; }
+  button { font:inherit; font-weight:600; background:#f2545b; color:#fff; border:0; border-radius:10px; padding:14px 22px; cursor:pointer; }
+  button.ghost { background:#2a2d35; } button:disabled { opacity:.45; }
+  .meter { height:14px; background:#2a2d35; border-radius:7px; overflow:hidden; margin-top:8px; }
+  .meter i { display:block; height:100%; width:0; background:#2f9e5a; transition:width .08s; }
+  #info { color:#a9abb3; font-size:14px; max-width:860px; white-space:pre-wrap; margin-top:18px; }
+</style></head>
+<body>
+<h1>Car phone check</h1>
+<p class="sub">Tests if this car's browser can do phone calls. Nothing is sent anywhere, and no account is needed. Try it once parked and once while driving (passenger taps).</p>
+
+<div class="row"><div class="st" id="s1"></div><div class="txt"><b>1. Microphone</b><span class="note" id="n1">Tap Start, then allow the microphone when the car asks.</span>
+  <div class="meter"><i id="lvl"></i></div></div><button id="start">Start</button></div>
+
+<div class="row"><div class="st" id="s2"></div><div class="txt"><b>2. Record and play back</b><span class="note" id="n2">Records 5 seconds of you talking, then plays it on the car speakers.</span></div>
+  <button class="ghost" id="rec" disabled>Record 5 s</button></div>
+
+<div class="row"><div class="st" id="s3"></div><div class="txt"><b>3. Call test (WebRTC)</b><span class="note" id="n3">Sends your voice through a real call connection inside this page and plays it back, the way a phone call would. Talk and you should hear yourself slightly delayed. Use headphones-quiet volume to avoid a loop.</span></div>
+  <button class="ghost" id="call" disabled>Start call test</button></div>
+
+<div class="row"><div class="st" id="s4"></div><div class="txt"><b>4. Internet path</b><span class="note" id="n4">Checks that the car can reach a public call server (STUN), which real calls need.</span></div>
+  <button class="ghost" id="net">Check</button></div>
+
+<div id="info"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var stream = null, ac = null, pcs = null, loopAudio = null;
+  function mark(n, cls, msg) { var s = $('s' + n); s.className = 'st ' + cls; s.textContent = cls === 'ok' ? '✓' : cls === 'bad' ? '✗' : '…'; if (msg) $('n' + n).textContent = msg; }
+  function info(t) { $('info').textContent += t + '\n'; }
+
+  info('Browser: ' + navigator.userAgent);
+  info('Secure page: ' + window.isSecureContext + ' · getUserMedia: ' + !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) +
+       ' · WebRTC: ' + (typeof RTCPeerConnection === 'function') + ' · MediaRecorder: ' + (typeof MediaRecorder === 'function'));
+
+  function meter() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    ac = new AC();
+    var an = ac.createAnalyser(); an.fftSize = 512;
+    ac.createMediaStreamSource(stream).connect(an);
+    var buf = new Uint8Array(an.fftSize), peak = 0;
+    (function tick() {
+      an.getByteTimeDomainData(buf);
+      var m = 0; for (var i = 0; i < buf.length; i++) m = Math.max(m, Math.abs(buf[i] - 128));
+      var pct = Math.min(100, m / 128 * 300); $('lvl').style.width = pct + '%';
+      if (pct > 25 && !peak) { peak = 1; mark(1, 'ok', 'Microphone works — the bar moves when you talk.'); }
+      requestAnimationFrame(tick);
+    })();
+  }
+
+  $('start').onclick = function () {
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { mark(1, 'bad', 'This browser has no microphone access at all (needs Tesla software 2026.26+ on an AMD Ryzen car).'); return; }
+    mark(1, 'wait', 'Waiting for permission…');
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (s) {
+      stream = s; $('start').disabled = true; $('rec').disabled = false; $('call').disabled = false;
+      var tr = s.getAudioTracks()[0], st = tr.getSettings ? tr.getSettings() : {};
+      info('Mic: ' + tr.label + ' · echo cancel: ' + st.echoCancellation + ' · noise suppression: ' + st.noiseSuppression + ' · rate: ' + st.sampleRate);
+      mark(1, 'wait', 'Permission given. Say something — the bar should move.');
+      meter();
+    }).catch(function (e) { mark(1, 'bad', 'Microphone blocked: ' + e.name + ' — ' + e.message); });
+  };
+
+  $('rec').onclick = function () {
+    if (typeof MediaRecorder !== 'function') { mark(2, 'bad', 'No recorder in this browser (not needed for calls).'); return; }
+    var chunks = [], r = new MediaRecorder(stream);
+    r.ondataavailable = function (e) { chunks.push(e.data); };
+    r.onstop = function () {
+      var a = new Audio(URL.createObjectURL(new Blob(chunks, { type: r.mimeType })));
+      mark(2, 'wait', 'Playing it back…');
+      a.onended = function () { mark(2, 'ok', 'Played back. Did you hear yourself on the car speakers?'); };
+      a.play().catch(function (e) { mark(2, 'bad', 'Playback blocked: ' + e.name + ' — ' + e.message); });
+    };
+    mark(2, 'wait', 'Recording… talk now'); r.start(); setTimeout(function () { r.stop(); }, 5000);
+  };
+
+  $('call').onclick = function () {
+    if (pcs) { pcs.forEach(function (p) { p.close(); }); pcs = null; if (loopAudio) loopAudio.srcObject = null; $('call').textContent = 'Start call test'; mark(3, 'ok', 'Call test stopped.'); return; }
+    try {
+      var a = new RTCPeerConnection(), b = new RTCPeerConnection(); pcs = [a, b];
+      a.onicecandidate = function (e) { if (e.candidate) b.addIceCandidate(e.candidate); };
+      b.onicecandidate = function (e) { if (e.candidate) a.addIceCandidate(e.candidate); };
+      b.ontrack = function (e) {
+        loopAudio = loopAudio || new Audio(); loopAudio.srcObject = e.streams[0];
+        loopAudio.play().then(function () { mark(3, 'ok', 'Call connection works (Opus voice codec). Talk — you should hear yourself. Tap again to stop.'); })
+          .catch(function (err) { mark(3, 'bad', 'Call audio could not play: ' + err.name); });
+      };
+      stream.getTracks().forEach(function (t) { a.addTrack(t, stream); });
+      mark(3, 'wait', 'Connecting…'); $('call').textContent = 'Stop call test';
+      a.createOffer().then(function (o) { return a.setLocalDescription(o); })
+        .then(function () { return b.setRemoteDescription(a.localDescription); })
+        .then(function () { return b.createAnswer(); })
+        .then(function (ans) { return b.setLocalDescription(ans); })
+        .then(function () { return a.setRemoteDescription(b.localDescription); })
+        .catch(function (e) { mark(3, 'bad', 'WebRTC failed: ' + e.name + ' — ' + e.message); });
+    } catch (e) { mark(3, 'bad', 'WebRTC not available: ' + e.message); }
+  };
+
+  $('net').onclick = function () {
+    if (typeof RTCPeerConnection !== 'function') { mark(4, 'bad', 'No WebRTC.'); return; }
+    mark(4, 'wait', 'Checking…');
+    var p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }), done = false;
+    p.createDataChannel('x');
+    p.onicecandidate = function (e) {
+      if (done) return;
+      if (e.candidate && / typ srflx /.test(e.candidate.candidate)) { done = true; mark(4, 'ok', 'The car can reach public call servers.'); p.close(); }
+      else if (!e.candidate) { done = true; mark(4, 'bad', 'No answer from the call server. Calls may need a relay (TURN) on this network.'); p.close(); }
+    };
+    p.createOffer().then(function (o) { return p.setLocalDescription(o); });
+    setTimeout(function () { if (!done) { done = true; mark(4, 'bad', 'Timed out reaching the call server.'); p.close(); } }, 8000);
+  };
+})();
+</script>
+</body></html>
