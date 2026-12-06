@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Car Phone Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain, friendly, readable at arm's length on a car screen
+   IDEA: the page behaves like the car's own touchscreen: dark glass, big type
+   PICTURE: the planned Phone tab drawn as it would look on the car screen
+   COLOUR and TYPE: near-black glass, white ink, Theater red #f2545b as the one accent; Inter
+   LAYOUT: answer first, phone mock beside it, then checks, cost, steps */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f2,#0c0d10);--card:light-dark(#ffffff,#17191f);--ink:light-dark(#121316,#f3f3f1);--mute:light-dark(#5b5e66,#a9abb3);--line:light-dark(#e2e2de,#2a2d35);--red:#f2545b;--ok:#2f9e5a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 14px;font-weight:800;text-wrap:balance}
+h2{font-size:28px;line-height:1.15;margin:0 0 16px;font-weight:800}
+p{margin:0 0 12px;max-width:66ch}.mute{color:var(--mute)}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:40px;align-items:center}
+.yes{display:inline-block;background:var(--red);color:#fff;font-weight:800;border-radius:10px;padding:6px 14px;margin-bottom:16px}
+.screen{background:#0a0b0e;border-radius:26px;padding:22px;box-shadow:0 30px 60px -30px #000c,inset 0 1px 0 #ffffff14;color:#f3f3f1}
+.scr-top{display:flex;justify-content:space-between;color:#a9abb3;font-size:15px;margin-bottom:12px}
+.num{font-size:34px;font-weight:600;text-align:center;letter-spacing:.04em;margin:4px 0 14px}
+.pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.pad span{background:#1d2027;border-radius:14px;text-align:center;padding:12px 0;font-size:24px;font-weight:600}
+.pad small{display:block;font-size:11px;color:#8d9099;font-weight:400;letter-spacing:.1em}
+.callb{margin:14px auto 0;width:74px;height:74px;border-radius:50%;background:var(--ok);display:grid;place-items:center}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.card b{display:block;font-size:19px;margin-bottom:6px}
+.url{font-weight:800;font-size:clamp(20px,3vw,28px);color:var(--red);overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:16px;overflow:hidden}
+th,td{text-align:left;padding:14px 16px;border-bottom:1px solid var(--line)}th{font-size:15px;color:var(--mute);font-weight:600}
+td.n{text-align:right;white-space:nowrap;font-weight:800}
+ol{padding-left:1.3em;margin:0}ol li{margin:0 0 12px;max-width:66ch}
+.warn{border-left:4px solid var(--red);padding-left:14px}
+@media(max-width:760px){.hero{grid-template-columns:1fr}}
+@media(max-width:600px){table{font-size:15px}}
+</style></head><body>
+
+<section class="band hero">
+  <div>
+    <div class="yes">Yes, it can be done</div>
+    <h1>A real phone in Nate's Theater, over the car's own internet</h1>
+    <p>Tesla's Summer 2026 update (2026.26) lets websites in the car's browser use the cabin microphone. It only works on newer cars with the AMD Ryzen chip, roughly 2022 and later. You already talk live to Muse on muse.ai in the car, so your car has it.</p>
+    <p class="mute">Calls would come in on a new number. No paired phone needed, and keys stay on your NAS, never in the app.</p>
+  </div>
+  <div class="screen" aria-label="Drawing of the planned Phone tab on the car screen">
+    <div class="scr-top"><span>Phone</span><span>Recents · Contacts</span></div>
+    <div class="num">(555) 010-2468</div>
+    <div class="pad" id="pad"></div>
+    <div class="callb"><svg width="34" height="34" viewBox="0 0 24 24" fill="#fff"><path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z"/></svg></div>
+  </div>
+</section>
+
+<section class="band">
+  <h2>Try this in the car first (free)</h2>
+  <p>Open this address in the car's browser and tap the four buttons. Do it once parked, then once while driving with a passenger tapping.</p>
+  <p class="url"><a href="phonetest.html" style="color:inherit">natesrooms.github.io/phonetest.html</a></p>
+  <div class="cards" style="margin-top:16px">
+    <div class="card"><b>1. Microphone</b>Allow it when the car asks. The bar should move when you talk.</div>
+    <div class="card"><b>2. Record and play back</b>You should hear yourself on the car speakers.</div>
+    <div class="card"><b>3. Call test</b>Your voice goes through a real call connection and comes back. Does the music get quieter?</div>
+    <div class="card"><b>4. Internet path</b>Checks the car can reach a public call server.</div>
+  </div>
+  <p class="mute" style="margin-top:14px">All four passed on the PC with a pretend microphone. It hasn't been tested in a real car yet.</p>
+</section>
+
+<section class="band">
+  <h2>What it would cost</h2>
+  <p>About 300 minutes a month (5 hours), not counting taxes and fees. Pay as you go, no contract.</p>
+  <table>
+    <thead><tr><th>Service</th><th>Notes</th><th style="text-align:right">Per month</th></tr></thead>
+    <tbody>
+      <tr><td><b>Twilio</b></td><td>Best instructions and support. Recommended.</td><td class="n">≈ $6–7</td></tr>
+      <tr><td><b>Telnyx</b></td><td>Cheaper, works the same way.</td><td class="n">≈ $3</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="band">
+  <h2>Two things to know</h2>
+  <div class="cards">
+    <div class="card"><b>Calls only ring the car while the app is open</b>So your new number would ring the car and your cell at the same time. No missed calls.</div>
+    <div class="card warn"><b>Don't count on it for 911</b>Use a real phone for emergencies.</div>
+  </div>
+</section>
+
+<section class="band">
+  <h2>Next steps</h2>
+  <ol>
+    <li>Run the car check above and say which ones turn green.</li>
+    <li>Pick Twilio or Telnyx. You make the account and get a number yourself.</li>
+    <li>You put the keys into the helper's settings file on the NAS, with step-by-step instructions from Claude.</li>
+    <li>Claude adds a Phone tab: dialpad, contacts, ringing screen, mute and hang up. Music and video pause during a call.</li>
+  </ol>
+</section>
+
+<script>{
+  const keys=[['1',''],['2','ABC'],['3','DEF'],['4','GHI'],['5','JKL'],['6','MNO'],['7','PQRS'],['8','TUV'],['9','WXYZ'],['*',''],['0','+'],['#','']];
+  document.getElementById('pad').innerHTML=keys.map(k=>'<span>'+k[0]+'<small>'+(k[1]||'&nbsp;')+'</small></span>').join('');
+}</script>
+</body></html>
