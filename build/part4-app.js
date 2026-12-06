@@ -3631,6 +3631,11 @@
   updateMe();
   if (parse().name === 'remote') { document.body.classList.add('remote-mode'); dismissGate(); }
   else if (plex.auth && !plex.user && parse().name !== 'profiles') go('#/profiles', true);
+  // Phone button: opens Google Voice in place of this page (the Tesla browser has no tabs; Back returns here). Pause what's playing first.
+  $('callBtn').addEventListener('click', () => {
+    if (radioNow && !radio.paused) radio.pause();
+    if (playerOpen && S.playing) $('btnPlay').click();
+  });
   $('remoteBtn').addEventListener('click', () => {
     if (!REM.room && store.get('dm_remote_phone', null) && !store.get('dm_remote_car', null)) { go('#/remote/' + store.get('dm_remote_phone', null)); return; }
     showRemotePairing();
