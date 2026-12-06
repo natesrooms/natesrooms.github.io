@@ -17,7 +17,13 @@
   .main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; padding: 18px 22px; }
   #map { height: 52vh; min-height: 320px; border-radius: 16px; background: #17191f; }
   .card { background: #17191f; border-radius: 16px; padding: 18px; }
-  .card img { width: 100%; height: 210px; object-fit: cover; border-radius: 12px; background: #23262e; display: block; }
+  .show { position: relative; height: 270px; border-radius: 12px; overflow: hidden; background: #23262e; }
+  .show img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1.2s ease; }
+  .show img.on { opacity: 1; animation: kb 9s ease-out forwards; }
+  @keyframes kb { from { transform: scale(1); } to { transform: scale(1.09) translate(-1.5%, -1%); } }
+  .show .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 14px 10px; background: linear-gradient(transparent, #000c); font-size: 16px; font-weight: 600; }
+  .show .cred { display: block; font-size: 11px; font-weight: 400; color: #c9cbd1; margin-top: 2px; }
+  @media (prefers-reduced-motion: reduce) { .show img.on { animation: none; } }
   .card h2 { margin: 14px 0 4px; font-size: 26px; line-height: 1.15; }
   .now { color: #a9abb3; font-size: 16px; min-height: 2.9em; }
   .now b { color: #f3f3f1; }
@@ -46,7 +52,7 @@
 <div class="main">
   <div id="map"></div>
   <div class="card">
-    <img id="photo" alt="" />
+    <div class="show" id="show"><img id="imgA" alt="" /><img id="imgB" alt="" /><div class="cap" id="cap"></div></div>
     <h2 id="stopName">Tap Start tour</h2>
     <div class="now"><span class="eq off" id="eq"><i></i><i></i><i></i></span><span id="nowTxt">The guide talks on the way, gives a heads-up as you get close, and tells the full story when you arrive.</span></div>
     <div class="stops" id="stops"></div>
@@ -92,6 +98,7 @@
     if (!item) { playing = null; $('eq').className = 'eq off'; const f = onIdle; onIdle = null; if (f) f(); return; }
     playing = item; $('eq').className = 'eq'; $('nowTxt').innerHTML = '<b>Guide:</b> ' + item.caption;
     log('play ' + item.clip);
+    if (CLIP_SET[item.clip]) setSlides(CLIP_SET[item.clip]);
     voice.src = AUDIO + item.clip + '.wav';
     voice.play().catch((e) => { if (e.name === 'AbortError') return; log('audio blocked ' + e.name); $('nowTxt').textContent = 'Sound is blocked: tap Start tour again.'; playing = null; });
     startBed(item.clip);
@@ -100,6 +107,12 @@
   voice.onerror = () => { log('error ' + (playing && playing.clip)); stopBed(); nextClip(); };
   function cutTo(clip, caption) { queue = []; voice.pause(); stopBed(); playing = null; say(clip, caption); }
   function whenQuiet(f) { if (!playing && !queue.length) f(); else onIdle = f; }
+  // run f once the given clip has finished (or was skipped) and nothing else is queued
+  function waitForStory(clipName, f) {
+    const check = () => { if (!playing && !queue.length) f(); else onIdle = check; };
+    onIdle = check;
+    if (!playing) nextClip();
+  }
 
   /* ---------- map ---------- */
   let map = null, carDot = null, nextLine = null, stopMarks = [];
@@ -125,20 +138,52 @@
     $('nextLbl').textContent = (idx === 0 ? 'First stop' : 'Next stop') + ' · ' + s.name;
     $('nextAddr').textContent = s.addr;
     $('nextSay').innerHTML = 'Say: <b>"Hey Grok, navigate to ' + s.addr + ', Beaufort"</b>';
-    $('stopName').textContent = s.name; loadPhoto(s);
+    $('stopName').textContent = s.name;
     paintStops();
   }
-  const photoCache = {};
-  function loadPhoto(s) {
-    const img = $('photo');
-    if (photoCache[s.id] !== undefined) { img.src = photoCache[s.id] || ''; img.style.visibility = photoCache[s.id] ? 'visible' : 'hidden'; return; }
-    img.style.visibility = 'hidden';
-    fetch('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(s.wiki.replace(/ /g, '_')))
-      .then((r) => r.ok ? r.json() : null).then((d) => {
-        const src = d && (d.originalimage || d.thumbnail) ? (d.thumbnail || d.originalimage).source.replace(/\/\d+px-/, '/640px-') : '';
-        photoCache[s.id] = src; if (STOPS[idx] === s) { img.src = src; img.style.visibility = src ? 'visible' : 'hidden'; }
-      }).catch(() => { photoCache[s.id] = ''; });
+  /* ---------- slideshow: photos matched to what the guide is talking about ---------- */
+  const PD = 'public domain', BYSA2 = 'CC BY-SA 2.0', BYSA4 = 'CC BY-SA 4.0', BY2 = 'CC BY 2.0';
+  const SET = {
+    town: [['Bay St. Beaufort, S.C., LCCN2013648984.jpg', 'Bay Street during the Civil War, 1860s', 'Sam A. Cooley · ' + PD],
+           ['Encampment of Federal troops before Beaufort, South Carolina (December 1861) - IT 1862.jpg', 'Union troops camped outside Beaufort, 1861', 'engraving · ' + PD]],
+    church: [['St. Helena\'s Episcopal Church, Beaufort, South Carolina.jpg', 'St. Helena\'s Episcopal Church today', 'Ken Lund · ' + BYSA2],
+             ['Episcopal Church, Beaufort, S.C., LCCN2013648993.jpg', 'St. Helena\'s during the Union occupation, 1860s', 'Sam A. Cooley · ' + PD],
+             ['Beaufort - St. Helena Episcopal Church.jpg', 'St. Helena\'s on an old postcard', 'postcard · ' + PD]],
+    bay: [['Bay Street, looking west LCCN2013648983.jpg', 'Bay Street, looking west, 1860s', 'Sam A. Cooley · ' + PD],
+          ['Bay Street Downtown Beaufort.JPG', 'Bay Street today', PD]],
+    park: [['Woods Memorial Bridge - Beaufort, South Carolina (2011).jpg', 'The Woods Memorial Bridge, from Forrest Gump', 'Ken Hawkins · ' + BY2],
+           ['Woods Bridge Open.jpg', 'The swing bridge turned open for a boat', PD]],
+    verdier: [['John Mark Verdier House.jpg', 'The John Mark Verdier House, about 1804', 'Elisa Rolle · ' + BYSA4],
+              ['John Mark Verdier House - Beaufort.jpg', 'The Verdier House on Bay Street', 'Upstateherd · ' + BYSA4]],
+    arsenal: [['Beaufort - The B.V.A. Arsenal.jpg', 'On the way: the old Arsenal on Craven Street', 'postcard · ' + PD],
+              ['The Arsenal - Beaufort, SC.jpg', 'The Arsenal today', 'Upstateherd · ' + BYSA4],
+              ['Robert Smalls - Brady-Handy (3x4 cropped).jpg', 'Robert Smalls', 'Brady-Handy studio · ' + PD]],
+    smalls: [['Robert Smalls, S.C. M.C. Born in Beaufort, SC, April 1839 Trim.jpg', 'Robert Smalls, born in Beaufort in 1839', 'Mathew Brady · ' + PD],
+             ['Gunboat Planter.png', 'The Planter, the ship he sailed to freedom in 1862', PD],
+             ['Robert Smalls House (Beaufort, South Carolina).jpg', 'The house he was born behind, and later bought', PD]],
+    tidal: [['Tidalholm House, The Point, Beaufort, SC.jpg', 'Tidalholm, a private home: please view from the street', 'Perigrinator · ' + BYSA4]],
+  };
+  const CLIP_SET = { intro: 'town', 's1-nav': 'town', 's1-drive': 'town', 's1-near': 'church', 's1-arrive': 'church',
+    's2-nav': 'bay', 's2-drive': 'bay', 's2-near': 'park', 's2-arrive': 'park', 's3-nav': 'verdier', 's3-drive': 'verdier', 's3-near': 'verdier', 's3-arrive': 'verdier',
+    's4-nav': 'arsenal', 's4-drive': 'arsenal', 's4-near': 'smalls', 's4-arrive': 'smalls', 's5-nav': 'tidal', 's5-drive': 'tidal', 's5-near': 'tidal', 's5-arrive': 'tidal' };
+  const imgUrl = (f) => 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(f.replace(/ /g, '_')) + '?width=1000';
+  let slideSet = null, slideI = 0, slideTimer = null, front = 'imgA';
+  function showSlide() {
+    const sl = SET[slideSet][slideI % SET[slideSet].length];
+    const back = front === 'imgA' ? 'imgB' : 'imgA', img = $(back);
+    img.onload = () => {
+      $(front).classList.remove('on'); img.classList.remove('on'); void img.offsetWidth; img.classList.add('on'); front = back;
+      $('cap').innerHTML = ''; $('cap').append(sl[1]); const c = document.createElement('span'); c.className = 'cred'; c.textContent = 'Photo: ' + sl[2]; $('cap').append(c);
+    };
+    img.src = imgUrl(sl[0]);
   }
+  function setSlides(name) {
+    if (!SET[name] || name === slideSet) return;
+    slideSet = name; slideI = 0; clearInterval(slideTimer); showSlide();
+    if (SET[name].length > 1) slideTimer = setInterval(() => { slideI++; showSlide(); }, 7000);
+  }
+  // preload the first stop's pictures so they're ready
+  setSlides('town');
 
   /* ---------- distance + tour logic ---------- */
   function dist(a, b) {
@@ -165,8 +210,10 @@
     }
     if ((phase === 'driving' || phase === 'near') && d < ARRIVE) {
       phase = 'arrived'; log('arrive ' + s.id);
-      cutTo(s.id + '-arrive', 'Now at ' + s.name);
-      whenQuiet(leaveStop);
+      // never cut the guide off mid-story: finish what's playing, drop what's now out of date, then tell this stop's story
+      queue = queue.filter((q) => !/-(nav|drive|near)$/.test(q.clip));
+      say(s.id + '-arrive', 'Now at ' + s.name);
+      waitForStory(s.id + '-arrive', leaveStop);
     }
   }
   function leaveStop() {
