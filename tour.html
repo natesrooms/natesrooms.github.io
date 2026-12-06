@@ -17,12 +17,13 @@
   .main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; padding: 18px 22px; }
   #map { height: 52vh; min-height: 320px; border-radius: 16px; background: #17191f; }
   .card { background: #17191f; border-radius: 16px; padding: 18px; }
-  .show { position: relative; height: 270px; border-radius: 12px; overflow: hidden; background: #23262e; }
-  .show img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1.2s ease; }
+  .showbox { border-radius: 12px; overflow: hidden; background: #000; }
+  .show { position: relative; height: clamp(240px, 44vh, 420px); overflow: hidden; background: #000; }
+  .show img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity 1.2s ease; }
   .show img.on { opacity: 1; animation: kb 9s ease-out forwards; }
-  @keyframes kb { from { transform: scale(1); } to { transform: scale(1.09) translate(-1.5%, -1%); } }
-  .show .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 14px 10px; background: linear-gradient(transparent, #000c); font-size: 16px; font-weight: 600; }
-  .show .cred { display: block; font-size: 11px; font-weight: 400; color: #c9cbd1; margin-top: 2px; }
+  @keyframes kb { from { transform: scale(1); } to { transform: scale(1.05); } }
+  .cap { padding: 10px 14px 12px; background: #1d2027; font-size: 17px; font-weight: 600; min-height: 3.4em; }
+  .cap .cred { display: block; font-size: 11px; font-weight: 400; color: #c9cbd1; margin-top: 2px; }
   @media (prefers-reduced-motion: reduce) { .show img.on { animation: none; } }
   .card h2 { margin: 14px 0 4px; font-size: 26px; line-height: 1.15; }
   .now { color: #a9abb3; font-size: 16px; min-height: 2.9em; }
@@ -52,7 +53,7 @@
 <div class="main">
   <div id="map"></div>
   <div class="card">
-    <div class="show" id="show"><img id="imgA" alt="" /><img id="imgB" alt="" /><div class="cap" id="cap"></div></div>
+    <div class="showbox"><div class="show" id="show"><img id="imgA" alt="" /><img id="imgB" alt="" /></div><div class="cap" id="cap"></div></div>
     <h2 id="stopName">Tap Start tour</h2>
     <div class="now"><span class="eq off" id="eq"><i></i><i></i><i></i></span><span id="nowTxt">The guide talks on the way, gives a heads-up as you get close, and tells the full story when you arrive.</span></div>
     <div class="stops" id="stops"></div>
@@ -219,7 +220,7 @@
   function leaveStop() {
     idx++; log('leave -> ' + idx);
     if (idx >= STOPS.length) { phase = 'done'; showNext(); paintStops(); $('nowTxt').textContent = 'That’s the end of the tour.'; return; }
-    phase = 'driving'; showNext();
+    phase = 'driving'; showNext(); diag();
     const s = STOPS[idx];
     say(s.id + '-nav', 'Set your navigation to ' + s.addr);
     say(s.id + '-drive', 'On the way to ' + s.name);
@@ -231,6 +232,7 @@
     if (started) { if (playing) voice.play().catch(() => {}); return; }
     started = true; phase = 'driving'; idx = 0; $('start').textContent = 'Tour running';
     showNext();
+    diag();
     say('intro', 'Welcome to Historic Beaufort');
     say('s1-nav', 'Set your navigation to ' + STOPS[0].addr);
     say('s1-drive', 'On the way to ' + STOPS[0].name);
