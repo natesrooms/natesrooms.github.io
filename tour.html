@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Historic Beaufort tour (test)</title><link rel="icon" href="data:," />
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0c0d10; color: #f3f3f1; font: 18px/1.45 system-ui, -apple-system, sans-serif; }
+  .top { display: flex; align-items: center; gap: 14px; padding: 14px 22px; border-bottom: 1px solid #23262e; }
+  .top h1 { font-size: 22px; margin: 0; flex: 1; } .tag { font-size: 13px; color: #c99a2e; border: 1px solid #c99a2e; border-radius: 6px; padding: 2px 8px; }
+  .next { background: #f2545b; color: #fff; padding: 16px 22px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .next .lbl { font-size: 15px; font-weight: 600; opacity: .9; text-transform: none; }
+  .next .addr { font-size: clamp(30px, 4.2vw, 50px); font-weight: 900; line-height: 1.05; letter-spacing: -.01em; }
+  .next .say { font-size: 17px; opacity: .95; }
+  .next .say b { font-weight: 800; }
+  .next.done { background: #2f9e5a; }
+  .main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; padding: 18px 22px; }
+  #map { height: 52vh; min-height: 320px; border-radius: 16px; background: #17191f; }
+  .card { background: #17191f; border-radius: 16px; padding: 18px; }
+  .card img { width: 100%; height: 210px; object-fit: cover; border-radius: 12px; background: #23262e; display: block; }
+  .card h2 { margin: 14px 0 4px; font-size: 26px; line-height: 1.15; }
+  .now { color: #a9abb3; font-size: 16px; min-height: 2.9em; }
+  .now b { color: #f3f3f1; }
+  .eq { display: inline-flex; gap: 3px; height: 14px; align-items: flex-end; margin-right: 6px; vertical-align: -1px; }
+  .eq i { width: 4px; background: #f2545b; animation: eq .9s infinite ease-in-out; } .eq i:nth-child(2) { animation-delay: .2s; } .eq i:nth-child(3) { animation-delay: .4s; }
+  .eq.off i { animation: none; height: 3px; }
+  @keyframes eq { 0%, 100% { height: 3px; } 50% { height: 14px; } }
+  .btns { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 22px 18px; }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 14px 22px; min-height: 54px; cursor: pointer; background: #2a2d35; color: #fff; }
+  button.go { background: #f2545b; font-size: 20px; padding: 14px 30px; }
+  button.on { background: #c99a2e; }
+  .diag { padding: 0 22px 26px; color: #8d9099; font-size: 14px; white-space: pre-wrap; }
+  .stops { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .stops span { font-size: 13px; padding: 4px 10px; border-radius: 20px; background: #23262e; color: #a9abb3; }
+  .stops span.cur { background: #f2545b; color: #fff; } .stops span.past { background: #1f3a2a; color: #8fd3a8; }
+  @media (max-width: 820px) { .main { grid-template-columns: 1fr; } #map { height: 40vh; } }
+</style></head>
+<body>
+<div class="top"><h1>Historic Beaufort</h1><span class="tag">Test tour · draft script, robot voice for now</span></div>
+
+<div class="next" id="next">
+  <div><div class="lbl" id="nextLbl">First stop</div><div class="addr" id="nextAddr">505 Church Street</div></div>
+  <div class="say" id="nextSay">Say: <b>"Hey Grok, navigate to 505 Church Street, Beaufort"</b></div>
+</div>
+
+<div class="main">
+  <div id="map"></div>
+  <div class="card">
+    <img id="photo" alt="" />
+    <h2 id="stopName">Tap Start tour</h2>
+    <div class="now"><span class="eq off" id="eq"><i></i><i></i><i></i></span><span id="nowTxt">The guide talks on the way, gives a heads-up as you get close, and tells the full story when you arrive.</span></div>
+    <div class="stops" id="stops"></div>
+  </div>
+</div>
+
+<div class="btns">
+  <button class="go" id="start">Start tour</button>
+  <button id="sim">Pretend I'm driving</button>
+  <button id="fast">Speed: 1×</button>
+  <button id="skip">Skip to next part</button>
+  <button id="drama">Radio drama demo</button>
+</div>
+<div class="diag" id="diag"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+  const STOPS = [
+    { id: 's1', name: "St. Helena's Episcopal Church", addr: '505 Church Street', lat: 32.43381, lon: -80.67510, wiki: "St. Helena's Episcopal Church (Beaufort, South Carolina)" },
+    { id: 's2', name: 'Waterfront Park', addr: '1006 Bay Street', lat: 32.43024, lon: -80.67240, wiki: 'Henry C. Chambers Waterfront Park' },
+    { id: 's3', name: 'The Verdier House', addr: '801 Bay Street', lat: 32.43092, lon: -80.67103, wiki: 'John Mark Verdier House' },
+    { id: 's4', name: 'Robert Smalls House', addr: '511 Prince Street', lat: 32.43542, lon: -80.66878, wiki: 'Robert Smalls House' },
+    { id: 's5', name: 'Tidalholm', addr: '1 Laurens Street', lat: 32.43501, lon: -80.66441, wiki: 'Tidalholm' },
+  ];
+  const NEAR = 170, ARRIVE = 55;           // metres
+  const AUDIO = 'tour/beaufort/';
+  const $ = (id) => document.getElementById(id);
+  const log = (t) => { console.log('TOUR ' + t); };
+
+  /* ---------- state ---------- */
+  let started = false, idx = 0, phase = 'idle';   // idle | driving | near | arrived | done
+  let pos = null, gpsCount = 0, gpsAcc = null, gpsSpeed = null;
+  let simOn = false, simPos = null, simMult = 1, simTimer = null;
+  let dramaOn = false;
+
+  /* ---------- audio: one narrator at a time, queued ---------- */
+  const voice = new Audio(); voice.preload = 'auto';
+  let queue = [], playing = null, onIdle = null;
+  function say(clip, caption) { queue.push({ clip, caption }); if (!playing) nextClip(); }
+  function nextClip() {
+    const item = queue.shift();
+    if (!item) { playing = null; $('eq').className = 'eq off'; const f = onIdle; onIdle = null; if (f) f(); return; }
+    playing = item; $('eq').className = 'eq'; $('nowTxt').innerHTML = '<b>Guide:</b> ' + item.caption;
+    log('play ' + item.clip);
+    voice.src = AUDIO + item.clip + '.wav';
+    voice.play().catch((e) => { if (e.name === 'AbortError') return; log('audio blocked ' + e.name); $('nowTxt').textContent = 'Sound is blocked: tap Start tour again.'; playing = null; });
+    startBed(item.clip);
+  }
+  voice.onended = () => { log('ended ' + (playing && playing.clip)); stopBed(); nextClip(); };
+  voice.onerror = () => { log('error ' + (playing && playing.clip)); stopBed(); nextClip(); };
+  function cutTo(clip, caption) { queue = []; voice.pause(); stopBed(); playing = null; say(clip, caption); }
+  function whenQuiet(f) { if (!playing && !queue.length) f(); else onIdle = f; }
+
+  /* ---------- map ---------- */
+  let map = null, carDot = null, nextLine = null, stopMarks = [];
+  if (window.L) {
+    map = L.map('map', { zoomControl: true, attributionControl: true }).setView([32.4325, -80.6700], 16);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    L.polyline(STOPS.map((s) => [s.lat, s.lon]), { color: '#f2545b', weight: 3, opacity: .35, dashArray: '6 8' }).addTo(map);
+    stopMarks = STOPS.map((s, i) => L.circleMarker([s.lat, s.lon], { radius: 11, color: '#fff', weight: 2, fillColor: '#f2545b', fillOpacity: 1 })
+      .addTo(map).bindTooltip(String(i + 1) + '. ' + s.name, { permanent: false }));
+    carDot = L.circleMarker([0, 0], { radius: 9, color: '#fff', weight: 3, fillColor: '#3a8dde', fillOpacity: 1 });
+    nextLine = L.polyline([], { color: '#3a8dde', weight: 5 });
+  } else { $('map').textContent = 'Map could not load (no internet?). The tour still works.'; $('map').style.padding = '20px'; }
+
+  function paintStops() {
+    $('stops').innerHTML = STOPS.map((s, i) => '<span class="' + (i < idx ? 'past' : i === idx && phase !== 'idle' && phase !== 'done' ? 'cur' : '') + '">' + (i + 1) + '. ' + s.name + '</span>').join('');
+    stopMarks.forEach((m, i) => m.setStyle({ fillColor: i < idx ? '#2f9e5a' : i === idx ? '#f2545b' : '#6b6f78' }));
+  }
+  function showNext() {
+    const n = $('next');
+    if (idx >= STOPS.length) { n.className = 'next done'; $('nextLbl').textContent = 'Tour complete'; $('nextAddr').textContent = 'Thanks for riding along'; $('nextSay').textContent = ''; return; }
+    const s = STOPS[idx];
+    n.className = 'next';
+    $('nextLbl').textContent = (idx === 0 ? 'First stop' : 'Next stop') + ' · ' + s.name;
+    $('nextAddr').textContent = s.addr;
+    $('nextSay').innerHTML = 'Say: <b>"Hey Grok, navigate to ' + s.addr + ', Beaufort"</b>';
+    $('stopName').textContent = s.name; loadPhoto(s);
+    paintStops();
+  }
+  const photoCache = {};
+  function loadPhoto(s) {
+    const img = $('photo');
+    if (photoCache[s.id] !== undefined) { img.src = photoCache[s.id] || ''; img.style.visibility = photoCache[s.id] ? 'visible' : 'hidden'; return; }
+    img.style.visibility = 'hidden';
+    fetch('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(s.wiki.replace(/ /g, '_')))
+      .then((r) => r.ok ? r.json() : null).then((d) => {
+        const src = d && (d.originalimage || d.thumbnail) ? (d.thumbnail || d.originalimage).source.replace(/\/\d+px-/, '/640px-') : '';
+        photoCache[s.id] = src; if (STOPS[idx] === s) { img.src = src; img.style.visibility = src ? 'visible' : 'hidden'; }
+      }).catch(() => { photoCache[s.id] = ''; });
+  }
+
+  /* ---------- distance + tour logic ---------- */
+  function dist(a, b) {
+    const R = 6371000, r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+    const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(x));
+  }
+  function update(p) {
+    pos = p;
+    if (map) {
+      carDot.setLatLng([p.lat, p.lon]); if (!map.hasLayer(carDot)) carDot.addTo(map);
+      if (idx < STOPS.length) { nextLine.setLatLngs([[p.lat, p.lon], [STOPS[idx].lat, STOPS[idx].lon]]); if (!map.hasLayer(nextLine)) nextLine.addTo(map); }
+      else if (map.hasLayer(nextLine)) map.removeLayer(nextLine);
+      if (simOn || started) map.panTo([p.lat, p.lon], { animate: true });
+    }
+    if (!started || idx >= STOPS.length) return;
+    const s = STOPS[idx], d = dist(p, s);
+    $('nextLbl').textContent = (idx === 0 ? 'First stop' : 'Next stop') + ' · ' + s.name + ' · ' + fmtDist(d);
+    if (phase === 'driving' && d < NEAR && d >= ARRIVE) {
+      phase = 'near'; log('near ' + s.id);
+      // let the driving story finish its sentence, then the heads-up
+      queue = queue.filter((q) => !/-(nav|drive)$/.test(q.clip));
+      say(s.id + '-near', 'Coming up: ' + s.name);
+    }
+    if ((phase === 'driving' || phase === 'near') && d < ARRIVE) {
+      phase = 'arrived'; log('arrive ' + s.id);
+      cutTo(s.id + '-arrive', 'Now at ' + s.name);
+      whenQuiet(leaveStop);
+    }
+  }
+  function leaveStop() {
+    idx++; log('leave -> ' + idx);
+    if (idx >= STOPS.length) { phase = 'done'; showNext(); paintStops(); $('nowTxt').textContent = 'That’s the end of the tour.'; return; }
+    phase = 'driving'; showNext();
+    const s = STOPS[idx];
+    say(s.id + '-nav', 'Set your navigation to ' + s.addr);
+    say(s.id + '-drive', 'On the way to ' + s.name);
+  }
+  function fmtDist(m) { const mi = m / 1609.34; return mi < 0.19 ? Math.round(m * 1.094 / 10) * 10 + ' yards' : mi.toFixed(1) + ' miles'; }
+
+  $('start').onclick = () => {
+    unlockSfx();
+    if (started) { if (playing) voice.play().catch(() => {}); return; }
+    started = true; phase = 'driving'; idx = 0; $('start').textContent = 'Tour running';
+    showNext();
+    say('intro', 'Welcome to Historic Beaufort');
+    say('s1-nav', 'Set your navigation to ' + STOPS[0].addr);
+    say('s1-drive', 'On the way to ' + STOPS[0].name);
+    if (pos) update(pos);
+  };
+  $('skip').onclick = () => {
+    if (!started) return;
+    if (playing) { voice.pause(); nextClip(); return; }
+    if (phase === 'driving' || phase === 'near') { phase = 'arrived'; cutTo(STOPS[idx].id + '-arrive', 'Now at ' + STOPS[idx].name); whenQuiet(leaveStop); }
+  };
+
+  /* ---------- real GPS ---------- */
+  if ('geolocation' in navigator) {
+    navigator.geolocation.watchPosition((g) => {
+      gpsCount++; gpsAcc = g.coords.accuracy; gpsSpeed = g.coords.speed;
+      if (!simOn) update({ lat: g.coords.latitude, lon: g.coords.longitude });
+      diag();
+    }, (e) => { gpsErr = e.code === 1 ? 'location permission declined' : e.code === 3 ? 'timed out waiting for a fix' : 'no location from the car'; diag(); },
+    { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 });
+  }
+  let gpsErr = '';
+
+  /* ---------- pretend driving: moves a dot along the route at ~25 mph ---------- */
+  function simStep() {
+    if (!simPos) simPos = { lat: STOPS[0].lat - 0.0005, lon: STOPS[0].lon - 0.0030 };
+    if (idx < STOPS.length && phase !== 'arrived') {
+      const t = STOPS[idx], d = dist(simPos, t), step = 11.2 * simMult * 0.25;
+      if (d > 3) { const f = Math.min(1, step / d); simPos = { lat: simPos.lat + (t.lat - simPos.lat) * f, lon: simPos.lon + (t.lon - simPos.lon) * f }; }
+    }
+    update(simPos); diag();
+  }
+  $('sim').onclick = () => {
+    simOn = !simOn; $('sim').classList.toggle('on', simOn); $('sim').textContent = simOn ? 'Pretend driving: on' : "Pretend I'm driving";
+    clearInterval(simTimer); if (simOn) simTimer = setInterval(simStep, 250);
+  };
+  $('fast').onclick = () => { simMult = simMult === 1 ? 4 : simMult === 4 ? 10 : 1; $('fast').textContent = 'Speed: ' + simMult + '×'; };
+
+  /* ---------- sound effects, made in the browser (no files) ---------- */
+  let ac = null;
+  function unlockSfx() { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (A) ac = new A(); } if (ac && ac.state === 'suspended') ac.resume(); }
+  function noiseBuf(sec) { const b = ac.createBuffer(1, ac.sampleRate * sec, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; }
+  function radioStatic(sec) {
+    const src = ac.createBufferSource(); src.buffer = noiseBuf(sec);
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2200; bp.Q.value = .7;
+    const g = ac.createGain(), t = ac.currentTime; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.22, t + .3); g.gain.setValueAtTime(.22, t + sec - .6); g.gain.linearRampToValueAtTime(0, t + sec);
+    src.connect(bp).connect(g).connect(ac.destination); src.start();
+    // a dial-tuning whistle
+    const o = ac.createOscillator(), og = ac.createGain(); o.frequency.setValueAtTime(1800, t); o.frequency.exponentialRampToValueAtTime(600, t + sec * .7);
+    og.gain.setValueAtTime(.03, t); og.gain.linearRampToValueAtTime(0, t + sec * .8); o.connect(og).connect(ac.destination); o.start(); o.stop(t + sec);
+    return wait(sec * 1000);
+  }
+  function engine(sec) {
+    const t = ac.currentTime, o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), lp = ac.createBiquadFilter(), g = ac.createGain();
+    o.type = 'sawtooth'; o.frequency.value = 42; lfo.frequency.value = 9; lg.gain.value = 6; lfo.connect(lg).connect(o.frequency);
+    lp.type = 'lowpass'; lp.frequency.value = 260;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35, t + 1.2); g.gain.setValueAtTime(.35, t + sec - 1.5); g.gain.linearRampToValueAtTime(0, t + sec);
+    o.connect(lp).connect(g).connect(ac.destination); o.start(); lfo.start(); o.stop(t + sec); lfo.stop(t + sec);
+    return wait(sec * 1000);
+  }
+  function step(at, vol, pan, dest) {
+    dest = dest || ac.destination;
+    // one footstep: a heel thump then a shoe scuff on pavement
+    const src = ac.createBufferSource(); src.buffer = noiseBuf(.25);
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+    const g = ac.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + .008); g.gain.exponentialRampToValueAtTime(.001, at + .16);
+    const p = ac.createStereoPanner ? ac.createStereoPanner() : null;
+    let n = src.connect(lp).connect(g); if (p) { p.pan.value = pan; n = n.connect(p); } n.connect(dest);
+    src.start(at); src.stop(at + .25);
+    const th = ac.createOscillator(), tg = ac.createGain(); th.frequency.setValueAtTime(110, at); th.frequency.exponentialRampToValueAtTime(50, at + .08);
+    tg.gain.setValueAtTime(vol * .9, at); tg.gain.exponentialRampToValueAtTime(.001, at + .1); th.connect(tg).connect(dest); th.start(at); th.stop(at + .12);
+  }
+  function footsteps(n) {
+    // two men walking up, getting closer
+    const t = ac.currentTime + .05;
+    for (let i = 0; i < n; i++) {
+      const v = .08 + .6 * (i / n);
+      step(t + i * .56, v, -.35 + .25 * (i / n));
+      step(t + i * .56 + .29, v * .85, .3 - .2 * (i / n));
+    }
+    return wait(n * 560 + 300);
+  }
+  function doorSlam() {
+    const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(140, t); o.frequency.linearRampToValueAtTime(90, t + .9);
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.12, t + .1); g.gain.linearRampToValueAtTime(0, t + 1);
+    o.connect(lp).connect(g).connect(ac.destination); o.start(); o.stop(t + 1.05);
+    return wait(1100);
+  }
+  function sting() {
+    const t = ac.currentTime; [55, 65.4, 82.4, 98].forEach((f) => {
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.value = f;
+      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.08, t + .05); g.gain.exponentialRampToValueAtTime(.001, t + 3);
+      o.connect(lp).connect(g).connect(ac.destination); o.start(); o.stop(t + 3.1);
+    });
+    return wait(2600);
+  }
+  /* background "beds" under parts of the story: musket fire and marching, a steamship */
+  const BEDS = { 's1-arrive': { kind: 'war', from: 9 }, 's3-arrive': { kind: 'war', from: 22 }, 's4-arrive': { kind: 'ship', from: 0 } };
+  let bed = null;
+  function startBed(clipName) {
+    stopBed();
+    const b = BEDS[clipName]; if (!b || !ac) return;
+    const out = ac.createGain(); out.gain.value = 0; out.connect(ac.destination);
+    const t0 = ac.currentTime + b.from, timers = [];
+    out.gain.setValueAtTime(0, t0); out.gain.linearRampToValueAtTime(1, t0 + 2.5);
+    if (b.kind === 'war') {
+      // a drum and a column of men marching, with scattered musket shots
+      const beat = 60 / 108;
+      for (let i = 0; i < 70; i++) {
+        const at = t0 + i * beat;
+        for (let m = 0; m < 6; m++) step(at + (Math.random() - .5) * .05, .05 + Math.random() * .03, (Math.random() - .5) * .8, out);
+        // field drummer: steady cadence, accent on the downbeat, a roll every fourth bar
+        const bar = Math.floor(i / 4), inBar = i % 4;
+        drum(at, out, inBar === 0 ? .34 : .2);
+        drum(at + beat / 2, out, .11);
+        if (bar % 4 === 3 && inBar === 2) for (let r = 0; r < 9; r++) drum(at + r * beat / 9, out, .07 + r * .02);
+      }
+      [3.2, 7.9, 8.4, 13.5, 19.1, 19.6, 20.2, 26.8].forEach((s) => musket(t0 + s, out, .35 + Math.random() * .25));
+    } else {
+      // a steam engine chugging, with the ship's whistle
+      for (let i = 0; i < 120; i++) chug(t0 + i * .42, out, .14 + (i % 2) * .05);
+      [2, 30].forEach((s) => whistle(t0 + s, out));
+    }
+    bed = { out, timers };
+  }
+  function stopBed() {
+    if (!bed || !ac) { bed = null; return; }
+    const o = bed.out, t = ac.currentTime; o.gain.cancelScheduledValues(t); o.gain.setValueAtTime(o.gain.value, t); o.gain.linearRampToValueAtTime(0, t + 1.2);
+    setTimeout(() => { try { o.disconnect(); } catch (e) {} }, 1500); bed = null;
+  }
+  function musket(at, dest, vol) {
+    // crack + boom + a short echo off the buildings
+    const src = ac.createBufferSource(); src.buffer = noiseBuf(1.4);
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(5000, at); lp.frequency.exponentialRampToValueAtTime(400, at + .5);
+    const g = ac.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + .003); g.gain.exponentialRampToValueAtTime(.001, at + 1.2);
+    const dl = ac.createDelay(1); dl.delayTime.value = .23; const fb = ac.createGain(); fb.gain.value = .35;
+    src.connect(lp).connect(g); g.connect(dest); g.connect(dl); dl.connect(fb).connect(dl); fb.connect(dest);
+    src.start(at); src.stop(at + 1.4);
+    const o = ac.createOscillator(), og = ac.createGain(); o.frequency.setValueAtTime(70, at); o.frequency.exponentialRampToValueAtTime(35, at + .4);
+    og.gain.setValueAtTime(vol * 1.2, at); og.gain.exponentialRampToValueAtTime(.001, at + .5); o.connect(og).connect(dest); o.start(at); o.stop(at + .55);
+  }
+  function drum(at, dest, vol) {
+    const src = ac.createBufferSource(); src.buffer = noiseBuf(.2);
+    const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1400;
+    const g = ac.createGain(); g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(.001, at + .14);
+    src.connect(hp).connect(g).connect(dest); src.start(at); src.stop(at + .2);
+    const o = ac.createOscillator(), og = ac.createGain(); o.frequency.value = 185; og.gain.setValueAtTime(vol * .6, at); og.gain.exponentialRampToValueAtTime(.001, at + .09);
+    o.connect(og).connect(dest); o.start(at); o.stop(at + .1);
+  }
+  function chug(at, dest, vol) {
+    const src = ac.createBufferSource(); src.buffer = noiseBuf(.35);
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 420; bp.Q.value = .8;
+    const g = ac.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + .03); g.gain.exponentialRampToValueAtTime(.001, at + .3);
+    src.connect(bp).connect(g).connect(dest); src.start(at); src.stop(at + .35);
+  }
+  function whistle(at, dest) {
+    [370, 466, 554].forEach((f) => {
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(.05, at + .25); g.gain.setValueAtTime(.05, at + 2.2); g.gain.linearRampToValueAtTime(0, at + 2.8);
+      o.connect(g).connect(dest); o.start(at); o.stop(at + 2.9);
+    });
+  }
+  function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
+  function clip(name, caption) {
+    return new Promise((res) => {
+      const a = new Audio(AUDIO + name + '.wav'); $('nowTxt').innerHTML = '<b>Radio drama:</b> ' + caption; $('eq').className = 'eq';
+      a.onended = res; a.onerror = res; a.play().catch(res); log('drama ' + name);
+    });
+  }
+  $('drama').onclick = async () => {
+    if (dramaOn) return; dramaOn = true; unlockSfx();
+    if (playing) voice.pause();
+    $('drama').textContent = 'Playing…';
+    await radioStatic(2.6);
+    await clip('d-narr1', 'Chicago, Valentine’s Day, 1929');
+    const eng = engine(5); await wait(800);
+    await clip('d-narr2', 'A black Cadillac pulls up…'); await eng;
+    await footsteps(9);
+    await doorSlam();
+    await clip('d-cop', '“Police! Everybody up against the wall.”');
+    await sting();
+    await clip('d-narr3', 'They are wrong.');
+    await radioStatic(1.6);
+    $('eq').className = 'eq off'; $('nowTxt').textContent = 'That was a sample of the radio drama style. Real tours would use actors or much better AI voices.';
+    $('drama').textContent = 'Radio drama demo'; dramaOn = false; log('drama done');
+    if (playing) voice.play().catch(() => {});
+  };
+
+  /* ---------- diagnostics ---------- */
+  function diag() {
+    const lines = [];
+    lines.push('Location updates from the car: ' + gpsCount + (gpsAcc != null ? ' · accurate to about ' + Math.round(gpsAcc * 1.094) + ' yards' : '') +
+      (gpsSpeed != null && gpsSpeed >= 0 ? ' · ' + Math.round(gpsSpeed * 2.237) + ' mph' : '') + (gpsErr ? ' · ' + gpsErr : ''));
+    if (simOn) lines.push('Pretend driving is on: the blue dot is simulated, not the car.');
+    lines.push('Stage: ' + phase + (idx < STOPS.length ? ' · heading to stop ' + (idx + 1) : ''));
+    $('diag').textContent = lines.join('\n');
+  }
+  showNext(); diag();
+  if (!('geolocation' in navigator)) { gpsErr = 'this browser has no location support'; diag(); }
+
+  // test hook: ?sim=10 starts pretend driving at that speed (for checking on a computer)
+  const q = new URLSearchParams(location.search);
+  if (q.get('sim')) { simMult = +q.get('sim') || 1; $('fast').textContent = 'Speed: ' + simMult + '×'; $('start').click(); $('sim').click(); }
+}
+</script>
+</body></html>
