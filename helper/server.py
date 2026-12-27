@@ -49,7 +49,7 @@ Environment:
   IPTV_HOSTS  comma-separated provider host names the relay may fetch from
               (e.g. "provider.example,cdn.provider.example"); hosts that a
               relayed playlist or redirect points at are trusted for 6 h
-  CLIENT_SETS default "web,android,ios;android;ios"
+  CLIENT_SETS default "android_vr;web,android,ios;android;ios"
               (';'-separated yt-dlp player_client sets, tried in order
               until one yields media formats - the web client gives the
               richest format list from residential IPs; the android
@@ -78,7 +78,7 @@ DATA_DIR = os.environ.get("DATA_DIR", os.path.join(os.path.dirname(os.path.abspa
 YTDLP = os.environ.get("YTDLP_BIN", "yt-dlp")
 FFMPEG = os.environ.get("FFMPEG_BIN", "ffmpeg")
 CLIENT_SETS = [s.strip() for s in os.environ.get(
-    "CLIENT_SETS", "web,android,ios;android;ios").split(";") if s.strip()]
+    "CLIENT_SETS", "android_vr;web,android,ios;android;ios").split(";") if s.strip()]
 MAX_HEIGHT = 720
 HLS_TIME = os.environ.get("HLS_TIME", "2")   # short segments = faster first frame
 INFO_TTL = 3 * 3600                          # YouTube media URLs stay valid ~6 h
