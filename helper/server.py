@@ -79,6 +79,11 @@ YTDLP = os.environ.get("YTDLP_BIN", "yt-dlp")
 FFMPEG = os.environ.get("FFMPEG_BIN", "ffmpeg")
 CLIENT_SETS = [s.strip() for s in os.environ.get(
     "CLIENT_SETS", "android_vr;web,android,ios;android;ios").split(";") if s.strip()]
+# YouTube's web/android/ios clients currently return no playable formats
+# without a PO token; android_vr still returns one, so it always goes
+# first even when CLIENT_SETS is pinned by the container environment.
+if "android_vr" not in CLIENT_SETS:
+    CLIENT_SETS.insert(0, "android_vr")
 MAX_HEIGHT = 720
 HLS_TIME = os.environ.get("HLS_TIME", "2")   # short segments = faster first frame
 INFO_TTL = 3 * 3600                          # YouTube media URLs stay valid ~6 h
