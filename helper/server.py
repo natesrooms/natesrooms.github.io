@@ -19,6 +19,12 @@ Endpoints:
                                  yt-dlp knows (Vimeo, news sites, ...):
                                  those get a key "x" + 10 hex chars.
   GET /hls/<videoid>/<file>   -> playlist / segment bytes
+  GET /media/<videoid>/<n>    -> loopback ranged proxy for ffmpeg inputs
+                                 (googlevideo refuses plain, non-ranged
+                                 GETs with 403; ffmpeg opens inputs that
+                                 way, so its YouTube inputs are routed
+                                 through here and every upstream request
+                                 carries a Range header)
   GET /nowplaying?u=<stream>  -> {"title": "Artist - Song"} read from a radio
                                  stream's ICY metadata (public hosts only;
                                  cached 15 s per stream)
@@ -97,6 +103,8 @@ _DYN_LOCK = threading.Lock()
 
 SESSIONS = {}
 SESSIONS_LOCK = threading.Lock()
+MEDIA_SOURCES = {}                 # vid -> [(upstream_url, headers_dict)]
+MEDIA_SOURCES_LOCK = threading.Lock()
 _INFO = {}                         # vid -> (time, info, clients)
 _INFO_LOCK = threading.Lock()
 _INFO_INFLIGHT = {}                # vid -> threading.Event (lookup running)
@@ -409,6 +417,14 @@ def pick_plan(info):
     return inputs, vargs, aargs, desc
 
 
+def format_headers(info, url):
+    """The format's own http_headers as a dict (what yt-dlp would send)."""
+    for f in info.get("formats", []) + [info]:
+        if f.get("url") == url and f.get("http_headers"):
+            return dict(f["http_headers"])
+    return {}
+
+
 def input_headers(info, url):
     """Extra request headers (Referer, cookies) a site wants for a media URL."""
     for f in info.get("formats", []) + [info]:
@@ -454,10 +470,17 @@ def start_session(vid):
                 pass
         info, clients = cached_info(vid)
         inputs, vargs, aargs, desc = pick_plan(info)
+        with MEDIA_SOURCES_LOCK:
+            MEDIA_SOURCES[vid] = [(u, format_headers(info, u)) for u in inputs]
         cmd = [FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "warning"]
-        for u in inputs:
-            hdrs = input_headers(info, u)
-            cmd += ["-user_agent", UA] + (["-headers", hdrs] if hdrs else []) + ["-i", u]
+        for i, u in enumerate(inputs):
+            if "googlevideo.com" in u:
+                # googlevideo 403s ffmpeg's plain opening GET (see _media);
+                # this input is fetched through the loopback ranged proxy.
+                cmd += ["-i", "http://127.0.0.1:%d/media/%s/%d" % (PORT, vid, i)]
+            else:
+                hdrs = input_headers(info, u)
+                cmd += ["-user_agent", UA] + (["-headers", hdrs] if hdrs else []) + ["-i", u]
         cmd += ["-map", "0:v:0", "-map", "1:a:0" if len(inputs) > 1 else "0:a:0?",
                 "-c:v"] + vargs + ["-c:a"] + aargs + [
                 "-max_muxing_queue_size", "1024",
@@ -802,6 +825,102 @@ class Handler(BaseHTTPRequestHandler):
             changed = {k: v[1] for k, v in r["slots"].items() if v[0] > have}
             return self._json(200, {"ver": r["ver"], "slots": changed, "t": time.time() * 1000})
 
+    def _media(self, vid, idx):
+        """Loopback media proxy for ffmpeg inputs.
+
+        YouTube's googlevideo servers refuse any request that does not
+        carry a BOUNDED Range header (plain GETs and open-ended ranges
+        both get 403), and ffmpeg opens its inputs with a plain GET.
+        ffmpeg therefore reads from this loopback URL. Requests from
+        ffmpeg are translated here into a sequence of bounded ranged
+        requests upstream (8 MiB chunks), which googlevideo accepts;
+        a bounded Range from ffmpeg itself (a seek) is passed through
+        as a single upstream request."""
+        with MEDIA_SOURCES_LOCK:
+            srcs = MEDIA_SOURCES.get(vid) or []
+        if idx >= len(srcs):
+            return self._json(404, {"error": "unknown media source"})
+        url, hdrs = srcs[idx]
+        base = dict(hdrs)
+        base.setdefault("User-Agent", UA)
+
+        def fetch(rng):
+            req = urllib.request.Request(url, headers=dict(base, Range=rng))
+            return urllib.request.urlopen(req, timeout=30)
+
+        m = re.match(r"bytes=(\d+)-(\d*)$",
+                     (self.headers.get("Range") or "").strip())
+        start = int(m.group(1)) if m else 0
+        bounded = bool(m and m.group(2))
+        try:
+            if bounded:
+                resp = fetch("bytes=%d-%s" % (start, m.group(2)))
+                self.send_response(resp.status)
+                for h in ("Content-Type", "Content-Length", "Content-Range",
+                          "Accept-Ranges"):
+                    v = resp.headers.get(h)
+                    if v:
+                        self.send_header(h, v)
+                self.end_headers()
+                try:
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                finally:
+                    resp.close()
+                return
+            # Whole stream from `start`: learn the total size from the
+            # first chunk's Content-Range, then relay chunk by chunk.
+            CHUNK = 1024 * 1024  # googlevideo 403s ranges wider than ~1 MiB
+            pos = start
+            resp = fetch("bytes=%d-%d" % (pos, pos + CHUNK - 1))
+            total = None
+            cr = resp.headers.get("Content-Range") or ""
+            mm = re.match(r"bytes \d+-\d+/(\d+)$", cr)
+            if mm:
+                total = int(mm.group(1))
+            self.send_response(200 if start == 0 else 206)
+            ct = resp.headers.get("Content-Type")
+            if ct:
+                self.send_header("Content-Type", ct)
+            if total is not None:
+                self.send_header("Content-Length", str(total - start))
+                self.send_header("Content-Range",
+                                 "bytes %d-%d/%d" % (start, total - 1, total))
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+            while True:
+                try:
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        pos += len(chunk)
+                finally:
+                    resp.close()
+                if total is not None and pos >= total:
+                    break
+                if total is None:
+                    break  # no Content-Range: single response was all of it
+                resp = fetch("bytes=%d-%d" % (pos, min(pos + CHUNK, total) - 1))
+            return
+        except urllib.error.HTTPError as e:
+            try:
+                return self._json(502, {"error": "upstream %d" % e.code})
+            except Exception:
+                return
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as e:
+            try:
+                return self._json(502, {"error": "upstream fetch failed",
+                                        "detail": str(e)[:200]})
+            except Exception:
+                return
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         try:
@@ -881,6 +1000,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            m = re.match(r"^/media/([A-Za-z0-9_-]{11})/(\d+)$", u.path)
+            if m:
+                return self._media(m.group(1), int(m.group(2)))
             m = re.match(r"^/hls/([A-Za-z0-9_-]{11})/([A-Za-z0-9_.-]+)$", u.path)
             if m:
                 vid, name = m.group(1), m.group(2)
